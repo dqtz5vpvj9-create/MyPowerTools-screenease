@@ -159,9 +159,9 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="58,*"
+  <Grid RowDefinitions="Auto,*"
         Background="{DynamicResource MptBrushAppBackground}">
-    <Border Background="{DynamicResource MptBrushCardBackground}"
+    <Border MinHeight="58" Background="{DynamicResource MptBrushCardBackground}"
             BorderBrush="{DynamicResource MptBrushBorder}"
             BorderThickness="0,0,0,1"
             Padding="{DynamicResource MptHorizontal2XlPadding}">
@@ -173,7 +173,6 @@
                     VerticalAlignment="Center">
           <TextBlock Text="ScreenEase"
                      FontSize="{DynamicResource MptFontSizeSection}"
-                     LineHeight="32"
                      FontWeight="SemiBold" />
           <Ellipse Width="8"
                    Height="8"
@@ -189,7 +188,6 @@
         <TextBlock Grid.Column="1"
                    Text="{Binding CurrentSummary}"
                    FontSize="{DynamicResource MptFontSizeSection}"
-                   LineHeight="32"
                    FontWeight="Bold"
                    VerticalAlignment="Center" />
       </Grid>
@@ -211,7 +209,6 @@
                       Margin="{DynamicResource MptGapBottomM}">
             <TextBlock Text="模式"
                        FontSize="{DynamicResource MptFontSizeSection}"
-                       LineHeight="35"
                        FontWeight="Bold" />
             <TextBlock Text="{Binding EyeCareStatusText}"
                        FontSize="{DynamicResource MptFontSizeMeta}"
@@ -278,7 +275,6 @@
                         VerticalAlignment="Center">
               <TextBlock Text="{Binding ModeName}"
                          FontSize="{DynamicResource MptFontSizeSection}"
-                         LineHeight="32"
                          FontWeight="Bold"
                          Foreground="{DynamicResource MptBrushAccentText}" />
               <TextBlock Text="{Binding EyeCareStatusText}"
@@ -311,7 +307,6 @@
             <StackPanel Spacing="{DynamicResource MptSpacingL}">
               <TextBlock Text="护眼调节"
                          FontSize="{DynamicResource MptFontSizeSection}"
-                         LineHeight="34"
                          FontWeight="Bold" />
 
               <Grid RowDefinitions="Auto,Auto"
@@ -444,7 +439,6 @@
             <StackPanel Spacing="{DynamicResource MptSpacingL}">
               <TextBlock Text="休息提醒"
                          FontSize="{DynamicResource MptFontSizeSection}"
-                         LineHeight="34"
                          FontWeight="Bold" />
 
               <Grid ColumnDefinitions="*,*,*"
@@ -456,7 +450,6 @@
                              Foreground="{DynamicResource MptBrushTextSecondary}" />
                   <TextBlock Text="{Binding ReminderStatusText}"
                              FontSize="{DynamicResource MptFontSizeSection}"
-                             LineHeight="28"
                              FontWeight="Bold" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="{DynamicResource MptSpacingXs}">
@@ -466,7 +459,6 @@
                              Foreground="{DynamicResource MptBrushTextSecondary}" />
                   <TextBlock Text="{Binding RemainingText}"
                              FontSize="{DynamicResource MptFontSizeSection}"
-                             LineHeight="28"
                              FontWeight="Bold" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Spacing="{DynamicResource MptSpacingXs}">
@@ -476,7 +468,6 @@
                              Foreground="{DynamicResource MptBrushTextSecondary}" />
                   <TextBlock Text="{Binding RoundCountText}"
                              FontSize="{DynamicResource MptFontSizeSection}"
-                             LineHeight="28"
                              FontWeight="Bold" />
                 </StackPanel>
               </Grid>

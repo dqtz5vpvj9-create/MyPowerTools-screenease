@@ -30,22 +30,26 @@ public sealed class ScreenEaseSurfaceFactory : IMptAvaloniaSurfaceFactory
 
     private static async Task PopulateAsync(ContentControl host, MptAvaloniaSurfaceContext context)
     {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try
         {
-            host.Content = await CreateLoadedSurfaceAsync(context);
+            host.Content = await CreateLoadedSurfaceAsync(context, deadline.Token);
         }
         catch (Exception ex)
         {
+            host.Content = CreateFailureView(host, context,
+                deadline.IsCancellationRequested ? "连接 ScreenEase 服务超时，请重试。" : "请确认工具服务已启用，然后重试。",
+                ex.Message);
             Info(context, $"ScreenEase failed to load: {ex.Message}");
-            host.Content = CreateFailureView(host, context, ex.Message);
         }
     }
 
-    private static async Task<UserControl> CreateLoadedSurfaceAsync(MptAvaloniaSurfaceContext context)
+    private static async Task<UserControl> CreateLoadedSurfaceAsync(MptAvaloniaSurfaceContext context, CancellationToken cancellationToken)
     {
         var tools = new ScreenEaseToolService(context.ServiceUnits);
 
-        var snapshot = await tools.LoadAsync();
+        var snapshot = await tools.LoadAsync(cancellationToken: cancellationToken).WaitAsync(cancellationToken);
+        var serviceStatus = await tools.LoadServiceUnitStatusAsync(cancellationToken).WaitAsync(cancellationToken);
         var settingsRevision = snapshot.SettingsRevision;
 
         ScreenEaseViewModel viewModel = null!;
@@ -117,7 +121,7 @@ public sealed class ScreenEaseSurfaceFactory : IMptAvaloniaSurfaceFactory
 
         // Fold the ScreenEase.Service unit status (if a ServiceManager is supervising it) into the
         // existing diagnostics/title area. Falls back gracefully to null when no ServiceManager runs.
-        viewModel.ServiceUnitStatus = await tools.LoadServiceUnitStatusAsync();
+        viewModel.ServiceUnitStatus = serviceStatus;
 
         Info(context, $"ScreenEase loaded: {viewModel.DisplayCountText}, {viewModel.ProfileCountText}.");
         return new ScreenEaseView { DataContext = viewModel };
@@ -142,7 +146,8 @@ public sealed class ScreenEaseSurfaceFactory : IMptAvaloniaSurfaceFactory
     private static Control CreateFailureView(
         ContentControl host,
         MptAvaloniaSurfaceContext context,
-        string message)
+        string message,
+        string details)
     {
         var retry = new Button { Content = "重试", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left };
         retry.Click += (_, _) =>
@@ -161,7 +166,12 @@ public sealed class ScreenEaseSurfaceFactory : IMptAvaloniaSurfaceFactory
                 {
                     new TextBlock { Text = "ScreenEase 暂时无法连接", FontSize = 26, FontWeight = Avalonia.Media.FontWeight.SemiBold },
                     new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                    retry
+                    retry,
+                    new Expander
+                    {
+                        Header = "技术详情",
+                        Content = new TextBlock { Text = details, TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+                    }
                 }
             }
         };
