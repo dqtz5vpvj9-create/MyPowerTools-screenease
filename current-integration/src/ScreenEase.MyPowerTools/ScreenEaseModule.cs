@@ -20,7 +20,8 @@ public sealed class ScreenEaseModule : IMptModule
     private bool _disposed;
     private bool _disposeResetCompleted;
     private bool _hardwareResetRequired;
-    private string _overlayInventoryFingerprint = "";
+    private string? _overlayInventoryFingerprint;
+    private int _displayChangePending;
 
     public string Id => "screenease";
     public string PackageId => "screenease";
@@ -72,6 +73,8 @@ public sealed class ScreenEaseModule : IMptModule
                 ? new ScreenEaseWindowsOverlayService()
                 : new ScreenEaseLogicalOverlayService());
             Store.EnsureDefaults();
+            if (OperatingSystem.IsWindows() && _displayOverride is null && _overlay is ScreenEaseWindowsOverlayService windows)
+                await windows.WatchDisplaysAsync(QueueDisplayChange, cancellationToken).ConfigureAwait(false);
             await ReapplyPersistedEffectCoreAsync(cancellationToken).ConfigureAwait(false);
             await RefreshOverlayCoreAsync(Store.Load(), cancellationToken, force: true).ConfigureAwait(false);
             await SyncPendingHotkeysCoreAsync(cancellationToken).ConfigureAwait(false);
@@ -94,7 +97,7 @@ public sealed class ScreenEaseModule : IMptModule
             var writer = await Display.GetWriterStatusAsync(cancellationToken).ConfigureAwait(false);
             var overlay = await Overlay.GetStateAsync(cancellationToken).ConfigureAwait(false);
             var usableDisplays = displays.Where(IsConnectedDisplay).ToArray();
-            var nativeHostReady = writer.Available;
+            var nativeHostReady = writer.Available && !state.NativeHost.LastWriteFailed;
             var effect = state.GetEffect();
             var checks = new[]
             {
@@ -707,7 +710,7 @@ public sealed class ScreenEaseModule : IMptModule
                 values.ColorTemperature,
                 values.Brightness,
                 values.IsNightValue,
-                appliedAt),
+                appliedAt, hardwareWrite, displayId),
             NativeHost = new ScreenEaseNativeHostState(true, writer.Available, nativeResult.Message),
             UpdatedAt = appliedAt
         };
@@ -1043,12 +1046,12 @@ public sealed class ScreenEaseModule : IMptModule
                 state = state with { Effect = effect, UpdatedAt = now };
 
                 var writer = await Display.GetWriterStatusAsync(cancellationToken);
-                if (writer.Available)
+                if (effect.HardwareWrite && writer.Available)
                 {
                     var apply = await Display.ApplyProfileAsync(
                         new DisplayProfileIntent(
                             profile.Id,
-                            "all",
+                            effect.DisplayId,
                             values.Brightness,
                             values.ColorTemperature,
                             "ScreenEase scheduled day/night transition"),
@@ -1057,7 +1060,7 @@ public sealed class ScreenEaseModule : IMptModule
                     _disposeResetCompleted = false;
                     state = state with
                     {
-                        NativeHost = state.NativeHost with { Available = writer.Available, Message = apply.Message }
+                        NativeHost = state.NativeHost with { Available = writer.Available, Message = apply.Message, LastWriteFailed = !apply.Success }
                     };
                 }
             }
@@ -1086,12 +1089,15 @@ public sealed class ScreenEaseModule : IMptModule
             return await Overlay.GetStateAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        _overlayInventoryFingerprint = fingerprint;
+        _overlayInventoryFingerprint = null;
         try
         {
-            return settings.Enabled
+            var runtime = settings.Enabled
                 ? await Overlay.ApplyAsync(settings, cancellationToken).ConfigureAwait(false)
                 : await Overlay.HideAsync(cancellationToken).ConfigureAwait(false);
+            if (!settings.Enabled || settings.OpacityPercent == 0 || runtime.Enabled && runtime.State != "partial")
+                _overlayInventoryFingerprint = fingerprint;
+            return runtime;
         }
         catch (Exception exception) when (exception is InvalidOperationException or ExternalException)
         {
@@ -1142,6 +1148,31 @@ public sealed class ScreenEaseModule : IMptModule
         }
     }
 
+    private void QueueDisplayChange()
+    {
+        if (Interlocked.Exchange(ref _displayChangePending, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try { await OnDisplayChangedAsync().ConfigureAwait(false); }
+            catch (Exception error) { System.Diagnostics.Trace.TraceError($"ScreenEase display change failed: {error}"); }
+        });
+    }
+
+    internal async Task OnDisplayChangedAsync()
+    {
+        await _stateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            Interlocked.Exchange(ref _displayChangePending, 0);
+            if (_disposed) return;
+            var state = Store.Load();
+            if (state.GetEffect() is { Enabled: true, HardwareWrite: true })
+                await ReapplyPersistedEffectCoreAsync(CancellationToken.None).ConfigureAwait(false);
+            await RefreshOverlayCoreAsync(state, CancellationToken.None, force: true).ConfigureAwait(false);
+        }
+        finally { _stateGate.Release(); }
+    }
+
     private async Task ReapplyPersistedEffectCoreAsync(CancellationToken cancellationToken)
     {
         var state = Store.Load();
@@ -1154,7 +1185,7 @@ public sealed class ScreenEaseModule : IMptModule
                 var reset = await resetService.ResetAsync(cancellationToken).ConfigureAwait(false);
                 state = state with
                 {
-                    NativeHost = state.NativeHost with { Available = writer.Available, Message = reset.Message },
+                    NativeHost = state.NativeHost with { Available = writer.Available, Message = reset.Message, LastWriteFailed = !reset.Success },
                     UpdatedAt = DateTimeOffset.UtcNow
                 };
                 Store.Save(state);
@@ -1175,15 +1206,16 @@ public sealed class ScreenEaseModule : IMptModule
         var apply = await Display.ApplyProfileAsync(
             new DisplayProfileIntent(
                 effect.ProfileId,
-                "all",
+                effect.DisplayId,
                 effect.BrightnessPercent,
                 effect.ColorTemperatureKelvin,
-                "Restore persisted ScreenEase effect during module startup"),
+                "Restore persisted ScreenEase effect"),
             cancellationToken).ConfigureAwait(false);
         _hardwareResetRequired = true;
         Store.Save(state with
         {
-            NativeHost = state.NativeHost with { Available = writer.Available, Message = apply.Message },
+            Effect = effect with { HardwareWrite = apply.Success || effect.HardwareWrite },
+            NativeHost = state.NativeHost with { Available = writer.Available, Message = apply.Message, LastWriteFailed = !apply.Success },
             UpdatedAt = DateTimeOffset.UtcNow
         });
     }
@@ -1231,7 +1263,7 @@ public sealed class ScreenEaseModule : IMptModule
         {
             ["enabled"] = true,
             ["available"] = writer.Available,
-            ["state"] = applyResult?.State ?? writer.State,
+            ["state"] = applyResult?.State ?? (configured.LastWriteFailed && writer.Available ? "write-failed" : writer.State),
             ["success"] = applyResult?.Success,
             ["hardwareWriteRequested"] = hardwareWriteRequested,
             ["message"] = applyResult?.Message ?? NativeWriterMessage(configured, writer)
@@ -1240,6 +1272,7 @@ public sealed class ScreenEaseModule : IMptModule
 
     private static string NativeWriterMessage(ScreenEaseNativeHostState configured, DisplayWriterStatus writer)
     {
+        if (writer.Available && configured.LastWriteFailed) return configured.Message;
         return writer.Available
             ? writer.Message
             : $"Native display writer is unavailable: {writer.Message}";
@@ -2078,7 +2111,7 @@ internal sealed record ScreenEaseRule(string Id, string ProfileId, bool Enabled,
     }
 }
 
-internal sealed record ScreenEaseNativeHostState(bool Enabled, bool Available, string Message)
+internal sealed record ScreenEaseNativeHostState(bool Enabled, bool Available, string Message, bool LastWriteFailed = false)
 {
     public static ScreenEaseNativeHostState FromJson(JsonObject node)
     {
@@ -2106,7 +2139,9 @@ internal sealed record ScreenEaseDisplayEffect(
     int ColorTemperatureKelvin,
     int BrightnessPercent,
     bool IsNightValue,
-    DateTimeOffset AppliedAt)
+    DateTimeOffset AppliedAt,
+    bool HardwareWrite = true,
+    string DisplayId = "all")
 {
     public static ScreenEaseDisplayEffect FromJson(JsonObject node)
     {
@@ -2116,7 +2151,9 @@ internal sealed record ScreenEaseDisplayEffect(
             Math.Clamp(SettingsJson.ReadInt(node, "colorTemperatureKelvin") ?? 3700, 1000, 10000),
             Math.Clamp(SettingsJson.ReadInt(node, "brightnessPercent") ?? 75, 1, 150),
             SettingsJson.ReadBool(node, "isNightValue") ?? false,
-            ReadAppliedAt(node));
+            ReadAppliedAt(node),
+            SettingsJson.ReadBool(node, "hardwareWrite") ?? true,
+            SettingsJson.ReadString(node, "displayId") ?? "all");
     }
 
     public JsonObject ToJson()
@@ -2128,7 +2165,9 @@ internal sealed record ScreenEaseDisplayEffect(
             ["colorTemperatureKelvin"] = ColorTemperatureKelvin,
             ["brightnessPercent"] = BrightnessPercent,
             ["isNightValue"] = IsNightValue,
-            ["appliedAt"] = AppliedAt
+            ["appliedAt"] = AppliedAt,
+            ["hardwareWrite"] = HardwareWrite,
+            ["displayId"] = DisplayId
         };
     }
 

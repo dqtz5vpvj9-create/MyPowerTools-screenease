@@ -83,15 +83,15 @@ public sealed class ShellCommandExecutionService
 
     private async Task<JsonDocument> SendAsync(object request, CancellationToken cancellationToken)
     {
-        var unit = await EnsureRunningAsync(cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var unit = await EnsureRunningAsync(timeout.Token).WaitAsync(timeout.Token);
         var readiness = unit.Readiness;
         var address = readiness?.Address;
         var pipeName = string.Equals(readiness?.Kind, "pipe", StringComparison.OrdinalIgnoreCase) &&
                        !string.IsNullOrWhiteSpace(address)
             ? address
             : DefaultPipeName;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
         await using var pipe = new NamedPipeClientStream(
             ".",
             pipeName,

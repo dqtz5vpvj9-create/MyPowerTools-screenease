@@ -18,6 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ScreenEase.Liveness.Tests" />
     <ProjectReference Include="..\ScreenEase.MyPowerTools\ScreenEase.MyPowerTools.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\MyPowerTools.Ipc.Shared\MyPowerTools.Ipc.Shared.csproj" />
   </ItemGroup>

@@ -163,7 +163,6 @@ public sealed partial class ScreenEaseViewModel : MyPowerTools.AvaloniaSdk.ToolS
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timerTickHandler = OnTimerTick;
         _timer.Tick += _timerTickHandler;
-        _timer.Start();
 
         var selected = Modes.FirstOrDefault(mode =>
             string.Equals(mode.Id, snapshot.Effect?.ProfileId, StringComparison.OrdinalIgnoreCase))
@@ -219,7 +218,11 @@ public sealed partial class ScreenEaseViewModel : MyPowerTools.AvaloniaSdk.ToolS
 
     public void ResumeView()
     {
-        if (Volatile.Read(ref _disposed) == 0) _timer.Start();
+        if (Volatile.Read(ref _disposed) == 0)
+        {
+            _refreshedExpiredEndsAt = null;
+            _timer.Start();
+        }
     }
 
     public void Dispose()

@@ -4,8 +4,11 @@ namespace ScreenEase.MyPowerTools;
 
 internal sealed partial class ScreenEaseWindowsOverlayService
 {
-    private static IntPtr HandleWindowMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)
+    private IntPtr HandleWindowMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam)
     {
+        if (window == _notificationWindow &&
+            (message == 0x007E || message == 0x0218 && (wParam == 18 || wParam == 7)))
+            _displayChanged?.Invoke();
         switch (message)
         {
             case Native.WmEraseBackground:
@@ -54,6 +57,10 @@ internal sealed partial class ScreenEaseWindowsOverlayService
 
     private static class Native
     {
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr[] handles,
+            uint milliseconds, uint wakeMask, uint flags);
+
         public const uint WsExLayered = 0x00080000;
         public const uint WsExTransparent = 0x00000020;
         public const uint WsExToolWindow = 0x00000080;
@@ -208,6 +215,7 @@ internal sealed partial class ScreenEaseWindowsOverlayService
             public uint Time;
             public int PointX;
             public int PointY;
+            public uint Private;
         }
 
         [StructLayout(LayoutKind.Sequential)]

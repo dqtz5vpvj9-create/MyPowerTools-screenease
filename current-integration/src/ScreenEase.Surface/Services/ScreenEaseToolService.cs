@@ -80,12 +80,14 @@ public sealed class ScreenEaseToolService
         }
     }
 
-    public async Task<ScreenEaseSnapshot> LoadAsync(CancellationToken cancellationToken = default)
+    public async Task<ScreenEaseSnapshot> LoadAsync(CancellationToken cancellationToken = default, bool includeActivity = true)
     {
         var statusTask = _commands.ExecuteAsync("screenease.status.summary", cancellationToken: cancellationToken);
         var planTask = _commands.ExecuteAsync("screenease.profile.plan", cancellationToken: cancellationToken);
         var settingsTask = _commands.GetSettingsAsync(cancellationToken);
-        var logsTask = _commands.TailLogsAsync(cancellationToken);
+        var logsTask = includeActivity
+            ? _commands.TailLogsAsync(cancellationToken)
+            : Task.FromResult<IReadOnlyList<MptToolLogEntry>>([]);
         await Task.WhenAll(statusTask, planTask, settingsTask, logsTask).ConfigureAwait(false);
 
         EnsureSucceeded(statusTask.Result);
@@ -240,7 +242,7 @@ public sealed class ScreenEaseToolService
             new JsonObject { ["path"] = path },
             cancellationToken).ConfigureAwait(false);
         EnsureSucceeded(result);
-        return await LoadAsync(cancellationToken).ConfigureAwait(false);
+        return await LoadAsync(cancellationToken, includeActivity: false).ConfigureAwait(false);
     }
 
     public Task<ScreenEaseReminderState> LoadReminderStateAsync(CancellationToken cancellationToken = default) =>

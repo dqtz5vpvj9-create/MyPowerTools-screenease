@@ -14,13 +14,7 @@ public partial class ScreenEaseView : UserControl
         InitializeComponent();
         SizeChanged += (_, eventArgs) => UpdateResponsiveLayout(eventArgs.NewSize.Width);
         AttachedToVisualTree += (_, _) => (DataContext as ScreenEaseViewModel)?.ResumeView();
-        DetachedFromVisualTree += (_, args) =>
-        {
-            if (OperatingSystem.IsMacOS() && args.RootVisual is Window window &&
-                (!window.IsVisible || window.WindowState == WindowState.Minimized))
-                (DataContext as ScreenEaseViewModel)?.SuspendView();
-            else (DataContext as IDisposable)?.Dispose();
-        };
+        DetachedFromVisualTree += (_, _) => (DataContext as ScreenEaseViewModel)?.SuspendView();
         Loaded += (_, _) => { AddReminderPresetButtons(); UpdateResponsiveLayout(Bounds.Width); };
     }
 

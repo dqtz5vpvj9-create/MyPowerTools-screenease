@@ -66,7 +66,7 @@ public sealed class ScreenEaseServiceProxyModule : IMptModule
         {
             return await Service.GetModuleStatusAsync(cancellationToken);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             return new ModuleStatusSnapshot(
                 Id,
@@ -110,7 +110,7 @@ public sealed class ScreenEaseServiceProxyModule : IMptModule
         {
             return await Service.GetSettingsAsync(cancellationToken);
         }
-        catch
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             return new SettingsSnapshotDocument(Id, 0, new JsonObject(), DateTimeOffset.UtcNow);
         }
@@ -209,7 +209,9 @@ internal sealed class ScreenEaseServicePipeClient
     {
         if (OperatingSystem.IsMacOS())
         {
-            var units = await _units.ListAsync(cancellationToken);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(15));
+            var units = await _units.ListAsync(deadline.Token).AsTask().WaitAsync(deadline.Token);
             if (units.FirstOrDefault(unit => unit.Id == UnitId)?.State == ServiceUnitState.Inactive)
                 return new ModuleStatusSnapshot("screenease", "running",
                     "ScreenEase is ready and starts when opened or used.", DateTimeOffset.UtcNow, [], 0);
@@ -261,14 +263,14 @@ internal sealed class ScreenEaseServicePipeClient
 
     private async Task<JsonDocument> SendAsync(object request, CancellationToken cancellationToken, bool startIfNeeded = true)
     {
-        var unit = await EnsureRunningAsync(cancellationToken, startIfNeeded);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        var unit = await EnsureRunningAsync(timeout.Token, startIfNeeded).WaitAsync(timeout.Token);
         var address = unit.Readiness?.Address;
         var pipeName = string.Equals(unit.Readiness?.Kind, "pipe", StringComparison.OrdinalIgnoreCase) &&
                        !string.IsNullOrWhiteSpace(address)
             ? address
             : DefaultPipeName;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
         await using var pipe = new NamedPipeClientStream(
             ".",
             pipeName,

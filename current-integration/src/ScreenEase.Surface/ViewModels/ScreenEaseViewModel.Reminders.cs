@@ -103,7 +103,7 @@ public sealed partial class ScreenEaseViewModel
         var endsAt = _reminderState.EndsAt.Value;
         _remainingSeconds = Math.Max(
             0,
-            checked((int)Math.Ceiling((endsAt - DateTimeOffset.UtcNow).TotalSeconds)));
+            (int)Math.Clamp(Math.Ceiling((endsAt - DateTimeOffset.UtcNow).TotalSeconds), 0, int.MaxValue));
         OnPropertyChanged(nameof(RemainingText));
         if (_remainingSeconds > 0)
         {
@@ -120,7 +120,9 @@ public sealed partial class ScreenEaseViewModel
         _timerRefreshActive = true;
         try
         {
-            LoadReminderState(await _loadReminderState().ConfigureAwait(true));
+            var updated = await _loadReminderState().ConfigureAwait(true);
+            if (_reminderState.EndsAt == endsAt && Volatile.Read(ref _disposed) == 0)
+                LoadReminderState(updated);
         }
         catch (Exception)
         {
